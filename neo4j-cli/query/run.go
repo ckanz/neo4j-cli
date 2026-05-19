@@ -119,8 +119,57 @@ func runQuery(cmd *cobra.Command, args []string, cfg *clicfg.Config) error {
 			arraysTruncated, truncOver)
 	}
 
+	// When any image-rendering flag is set, route the (already-truncated)
+	// result through the nvl-cli renderer instead of the text/table/JSON
+	// renderer. Truncation warnings above still fire so the user knows the
+	// rendered graph is a partial view.
+	if shouldRenderImage(cmd) {
+		return runImageRender(cmd, cfg, res.Columns, values)
+	}
+
 	rows := rowsFromValues(res.Columns, values)
 	renderRows(cmd, cfg, res.Columns, rows, truncated, arraysTruncated)
+	return nil
+}
+
+// shouldRenderImage is the cheap pre-check that the user opted into image
+// rendering by setting at least one of the three image flags.
+func shouldRenderImage(cmd *cobra.Command) bool {
+	if s, _ := cmd.Flags().GetString("output-image"); s != "" {
+		return true
+	}
+	if b, _ := cmd.Flags().GetBool("show"); b {
+		return true
+	}
+	if s, _ := cmd.Flags().GetString("show-with"); s != "" {
+		return true
+	}
+	return false
+}
+
+// runImageRender resolves the viewer (when requested), enforces the TTY
+// requirement for inline preview, hands the result to renderImage, and
+// narrates the outcome on stderr. All branches return the renderImage error
+// untouched so its *clierr.CLIError types reach the top-level error
+// renderer with their exit codes intact.
+func runImageRender(cmd *cobra.Command, cfg *clicfg.Config, cols []string, values [][]any) error {
+	outputPath, _ := cmd.Flags().GetString("output-image")
+
+	viewerArgv, viewerRequested, err := resolveViewerFromFlags(cmd)
+	if err != nil {
+		return err
+	}
+	if viewerRequested && !stdoutIsTTYFn(cmd.OutOrStdout()) {
+		return clierr.NewUsageError(
+			"--show requires an interactive terminal; use --output-image <path> " +
+				"to write to disk or pipe to a specific tool via --show-with \"<cmd>\"")
+	}
+
+	outcome, err := renderImage(cmd, cfg, &queryResult{Columns: cols, Rows: values}, outputPath, viewerArgv)
+	if err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintln(cmd.ErrOrStderr(), describeOutcome(outcome))
 	return nil
 }
 

@@ -1,0 +1,4 @@
+project: neo4j-cli
+kind: Minor
+body: 'Add --output-image, --show, and --show-with flags to ''neo4j-cli query'' for rendering Cypher results as PNG via the upstream nvl-cli binary (https://github.com/neo-technology/nvl-cli), with optional inline preview through an auto-detected terminal image viewer (imgcat/wezterm/kitten/chafa/viu/timg).'
+time: 2026-05-19T04:59:12+00:00

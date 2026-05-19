@@ -29,7 +29,12 @@ func NewCmd(cfg *clicfg.Config) *cobra.Command {
 			"The sibling `query :embed [text]` leaf computes a vector standalone " +
 			"without opening a Bolt connection. " +
 			"Write operations require `--rw`; without `--rw`, an EXPLAIN preflight " +
-			"runs first and statements classified as writes are blocked.",
+			"runs first and statements classified as writes are blocked. " +
+			"Pass `--output-image <path>` to render the result as a PNG via the " +
+			"`nvl-cli` binary (https://github.com/neo-technology/nvl-cli) instead " +
+			"of printing rows; `--show` auto-detects a terminal image viewer " +
+			"(imgcat/wezterm/kitten/chafa/viu/timg) and previews inline, and " +
+			"`--show-with \"<cmd>\"` pipes the PNG to an explicit viewer command.",
 		Example: `# Introspect the schema before writing Cypher (always do this first)
 neo4j-cli query :schema --format toon
 
@@ -46,7 +51,16 @@ neo4j-cli query "MATCH (p:Person {name: $name}) RETURN p" --param name=Alice --f
 neo4j-cli query "CALL db.index.vector.queryNodes('idx', 5, $v) YIELD node RETURN node" --param v:embed="hello world" --format json
 
 # Write Cypher requires --rw (opt-in)
-neo4j-cli query "CREATE (n:Person {name: \"Alice\"}) RETURN n" --rw --format json`,
+neo4j-cli query "CREATE (n:Person {name: \"Alice\"}) RETURN n" --rw --format json
+
+# Render the result as a PNG file (requires nvl-cli on PATH)
+neo4j-cli query "MATCH (n)-[r]->(m) RETURN n, r, m LIMIT 50" --output-image=graph.png
+
+# Preview inline in an image-capable terminal (auto-detects iTerm/Kitty/WezTerm/Ghostty)
+neo4j-cli query "MATCH (n)-[r]->(m) RETURN n, r, m LIMIT 50" --show
+
+# Save AND preview with a specific viewer command
+neo4j-cli query "MATCH (n)-[r]->(m) RETURN n, r, m LIMIT 50" --output-image=graph.png --show-with "chafa -s 80x40"`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runQuery(cmd, args, cfg)
@@ -68,6 +82,21 @@ neo4j-cli query "CREATE (n:Person {name: \"Alice\"}) RETURN n" --rw --format jso
 	cmd.PersistentFlags().String("embed-model", "", "Embedding model name [env: NEO4J_EMBED_MODEL]")
 	cmd.PersistentFlags().String("embed-base-url", "", "Embedding provider base URL [env: NEO4J_EMBED_BASE_URL]")
 	cmd.PersistentFlags().Int("embed-dimensions", 0, "Embedding output dimensions (provider-dependent; ignored by Ollama) [env: NEO4J_EMBED_DIMENSIONS]")
+
+	cmd.PersistentFlags().String("output-image", "",
+		"Render the result as a PNG via the 'nvl-cli' binary instead of printing rows. "+
+			"Bare flag writes to ./graph.png; supply a path with `=` to override (e.g. --output-image=foo.png). "+
+			"Requires 'nvl-cli' on PATH (https://github.com/neo-technology/nvl-cli).")
+	// NoOptDefVal lets users pass either `--output-image` (defaults to graph.png)
+	// or `--output-image foo.png` interchangeably.
+	cmd.PersistentFlags().Lookup("output-image").NoOptDefVal = "graph.png"
+	cmd.PersistentFlags().Bool("show", false,
+		"After rendering, pipe the PNG to an auto-detected terminal image viewer "+
+			"(imgcat / wezterm / kitten / chafa / viu / timg). "+
+			"Override the auto-detection via $NEO4J_CLI_IMAGE_VIEWER. Requires a TTY.")
+	cmd.PersistentFlags().String("show-with", "",
+		"After rendering, pipe the PNG to the given shell command (e.g. \"chafa -s 80x40\"). "+
+			"Overrides --show. Requires a TTY.")
 
 	flags.RegisterOutputFlag(cmd, cfg)
 
